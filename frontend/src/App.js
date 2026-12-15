@@ -1,90 +1,250 @@
 import {
-    Button,
-    Form,
-    Input,
+  Button,
+  ConfigProvider,
   DatePicker,
-  Layout,
-  message,
-  Space,
-  Typography
+  Form,
+  Input,
+  theme as antdTheme,
 } from 'antd';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import dayjs from 'dayjs';
+import './App.css';
 
-const { Title, Paragraph, Text, Link } = Typography;
+// Point at a local backend with REACT_APP_API=http://localhost:7771/api/v1
+const api = process.env.REACT_APP_API || 'https://bibleplan.jordanbonecutter.com/api/v1'
 
-//const api = 'http://localhost:7771/api/v1/'
-const api = 'https://bibleplan.jordanbonecutter.com/api/v1'
+const PLAN_DAYS = 365;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const fontText = "'Source Serif 4 Variable', Georgia, 'Times New Roman', serif";
+
+// Mirrors the CSS variables in index.css.
+const palettes = {
+  light: { accent: '#1e3f6e', link: '#1e3f6e', leaf: '#fffefa', ink: '#1b1d22', soft: '#5a5e68', border: '#8f897b', bad: '#a3212f' },
+  dark: { accent: '#4474ba', link: '#9dbdeb', leaf: '#1a1e26', ink: '#ece8de', soft: '#a5a8b0', border: '#6b7382', bad: '#f08a94' },
+};
+
+const darkQuery = typeof window.matchMedia === 'function'
+  ? window.matchMedia('(prefers-color-scheme: dark)')
+  : null;
+
+function usePrefersDark() {
+  const [dark, setDark] = useState(darkQuery ? darkQuery.matches : false);
+
+  useEffect(() => {
+    if (!darkQuery) return;
+    const onChange = (e) => setDark(e.matches);
+    darkQuery.addEventListener('change', onChange);
+    return () => darkQuery.removeEventListener('change', onChange);
+  }, []);
+
+  return dark;
+}
+
+// Which day of the plan today is, for a plan started on `start`.
+function planDay(start) {
+  const day = Math.floor((Date.now() - start.valueOf()) / DAY_MS) + 1;
+  return Math.min(PLAN_DAYS, Math.max(1, day));
+}
+
+// "Isaiah 9:7-21,10:1-4" -> "Isaiah 9:7–21, 10:1–4"; "Psalms 1 &2" -> "Psalms 1, 2"
+function pretty(passage) {
+  return passage.replace(/\s*[,&]\s*/g, ', ').replace(/-/g, '–');
+}
+
+function Leaf({ day, readings, status }) {
+  return <section className="leaf" aria-label="Today's reading" aria-live="polite">
+    <span className="ribbon" aria-hidden="true"/>
+    <p className="eyebrow">Today&rsquo;s reading</p>
+    <p className="day">
+      Day {day}{' '}<span className="day-of">of {PLAN_DAYS}</span>
+    </p>
+    <div className="progress" aria-hidden="true">
+      <span style={{width: `${(day / PLAN_DAYS) * 100}%`}}/>
+    </div>
+    <ol className={`readings ${status === 'loading' ? 'is-loading' : ''}`}>
+      {readings.length > 0
+        ? readings.map(passage => <li key={passage}>{pretty(passage)}</li>)
+        : [0, 1, 2, 3].map(i => <li className="placeholder" key={i}>&mdash;</li>)}
+    </ol>
+    {status === 'error' &&
+      <p className="leaf-error">The reading for this date couldn&rsquo;t be loaded. Try again in a moment.</p>}
+  </section>
+}
 
 function App() {
-  const [readings, setReadings] = useState([]);
+  const dark = usePrefersDark();
+  const palette = dark ? palettes.dark : palettes.light;
 
-  return <Layout style={{margin: 10}}>
-    <Layout.Content>
-    <Title>M'Cheyne Bible Reading Plan</Title>
-    <Form onFinish={({email, date}) => {
-      fetch(
-        `${api}/plan`,
-        {
-          method: 'PUT',
-          body: JSON.stringify({
-            email,
-            startDay: new Date(Date.parse(date)),
-          }),
-        },
-      )
-      .then(async resp => {
-        if(resp.status === 200)
-          message.success('Signed up for a daily bible plan')
-        else
-          message.error(`Failed siging up: ${await resp.text()}`)
+  const [form] = Form.useForm();
+  const startDate = Form.useWatch('date', form);
+  const [preview, setPreview] = useState({ status: 'loading', readings: [], day: 1 });
+  const [signup, setSignup] = useState({ kind: 'idle', text: '' });
+
+  useEffect(() => {
+    if (!startDate) return;
+    const controller = new AbortController();
+    const day = planDay(startDate);
+    setPreview(prev => ({ ...prev, status: 'loading', day }));
+
+    fetch(`${api}/reading?start=${encodeURIComponent(startDate.toDate().toJSON())}`, { signal: controller.signal })
+      .then(r => {
+        if (!r.ok) throw new Error(`reading request failed: ${r.status}`);
+        return r.json();
       })
-      .catch(err => message.error(`Failed siging up: ${err}`))
-    }}>
-      <Form.Item id="date" name="date" label="Date">
-        <DatePicker minDate={dayjs().year(dayjs().year()-1)} maxDate={dayjs()} onChange={(e) => {
-          fetch(`${api}/reading?start=${e.toDate().toJSON()}`)
-            .then(r => r.json())
-            .then(readings => setReadings(readings))
-            .catch(console.log)
-        }}/>
-      </Form.Item>
-      <Form.Item id="email" name="email" label="Email">
-        <Space.Compact>
-          <Input type="email"/>
-          <Button type="primary" htmlType="submit">Submit</Button>
-        </Space.Compact>
-      </Form.Item>
-    </Form>
-    <>{readings.length === 0 ? <></> : <><br/><b>Today's Reading:</b><br/></>
-    }</>
-    <>{readings.map(reading => <><span>{reading}</span><br/></>)
-    }</>
-    <br/>
-    <Paragraph>
-    MY DEAR FLOCK , -- The approach of another year stirs up within me new desires for your
-salvation, and for the growth of those of you who are saved. "God is my record how
-greatly I long after you all in the bowels of Jesus Christ." What the coming year is to
-bring forth who can tell? There is plainly a weight lying on the spirits of all good men,
-and a looking for some strange work of judgment upon this land. There is a need now
-to ask that solemn question -- "If in the land of peace wherein thou trustedst, they
-wearied thee, then how wilt thou do in the swelling of Jordan?"</Paragraph>
-    <Paragraph>
-Those believers will stand firmest who have no dependence upon self or upon
-creatures, but upon Jehovah our Righteousness. We must be driven more to our
-Bibles, and to the mercy-seat, if we are to stand in the evil day. Then we shall be able
-to say, like David – “The proud have had me greatly in derision, yet have I not declined
-from Thy law.” “Princes have persecuted me without a cause, but my heart standeth in
-awe of Thy word.”</Paragraph>
-    <Paragraph>
-It has long been in my mind to prepare a scheme of Scripture reading, in which as
-many as were made willing by God might agree, so that the whole Bible might be read
-once by you in the year, and all might be feeding in the same portion of the green
-pasture at the same time.
-I am quite aware that such a plan is accompanied with many
-    </Paragraph>
-    </Layout.Content>
-  </Layout>
+      .then(readings => setPreview({ status: 'ready', readings, day }))
+      .catch(err => {
+        if (err.name === 'AbortError') return;
+        console.log(err);
+        setPreview({ status: 'error', readings: [], day });
+      });
+
+    return () => controller.abort();
+  }, [startDate]);
+
+  const onFinish = async ({ email, date }) => {
+    setSignup({ kind: 'busy', text: '' });
+    try {
+      const resp = await fetch(`${api}/plan`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          email,
+          startDay: date.toDate(),
+        }),
+      });
+      if (resp.status === 200)
+        setSignup({ kind: 'ok', text: `You’re signed up. Each day’s readings will be sent to ${email}.` });
+      else
+        setSignup({ kind: 'err', text: `Couldn’t sign you up: ${await resp.text()}` });
+    } catch (err) {
+      setSignup({ kind: 'err', text: `Couldn’t sign you up: ${err.message}` });
+    }
+  };
+
+  return <ConfigProvider theme={{
+    algorithm: dark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
+    token: {
+      colorPrimary: palette.accent,
+      colorLink: palette.link,
+      colorBgContainer: palette.leaf,
+      colorBgElevated: palette.leaf,
+      colorText: palette.ink,
+      colorTextPlaceholder: palette.soft,
+      colorBorder: palette.border,
+      colorError: palette.bad,
+      borderRadius: 3,
+      fontFamily: fontText,
+      fontSize: 17,
+      controlHeightLG: 50,
+    },
+    components: {
+      Button: { primaryShadow: 'none' },
+    },
+  }}>
+    <div className="page">
+      <main>
+        <div className="hero">
+          <div>
+            <header className="masthead">
+              <h1>M&rsquo;Cheyne Bible Reading Plan</h1>
+              <p className="lede">
+                This plan covers the whole bible in a year with the Psalms,
+                Proverbs, and New Testament covered twice. Sign up to receive
+                a daily email with your reading plan.
+              </p>
+            </header>
+
+            <Form
+              className="signup"
+              form={form}
+              layout="vertical"
+              size="large"
+              requiredMark={false}
+              initialValues={{ date: dayjs() }}
+              onFinish={onFinish}
+            >
+              <Form.Item
+                name="date"
+                label="Start date"
+                extra="Begin today at Genesis 1, or choose the day you started to pick up where you are."
+                rules={[{ required: true, message: 'Choose a start date' }]}
+              >
+                <DatePicker
+                  format="D MMMM YYYY"
+                  allowClear={false}
+                  inputReadOnly
+                  minDate={dayjs().subtract(PLAN_DAYS - 1, 'day')}
+                  maxDate={dayjs()}
+                />
+              </Form.Item>
+              <Form.Item
+                name="email"
+                label="Email"
+                extra="Already signed up? Submitting again moves your start date."
+                normalize={value => (value || '').trim()}
+                rules={[{ required: true, type: 'email', message: 'Enter your email address' }]}
+              >
+                <Input type="email" autoComplete="email" placeholder="you@example.com"/>
+              </Form.Item>
+              <Button type="primary" htmlType="submit" loading={signup.kind === 'busy'}>
+                Send me the readings
+              </Button>
+              <p className={`status status-${signup.kind}`} role="status">{signup.text}</p>
+            </Form>
+          </div>
+
+          <Leaf {...preview}/>
+        </div>
+
+        <section className="letter">
+          <header>
+            <p className="eyebrow">From the pastor&rsquo;s letter</p>
+            <h2>Why he drew up the calendar</h2>
+          </header>
+          <div className="letter-body">
+            <p>
+              <span className="salutation">My dear flock,</span>&mdash;The
+              approach of another year stirs up within me new desires for your
+              salvation, and for the growth of those of you who are saved.
+              &ldquo;God is my record how greatly I long after you all in the
+              bowels of Jesus Christ.&rdquo; What the coming year is to bring
+              forth who can tell? There is plainly a weight lying on the
+              spirits of all good men, and a looking for some strange work of
+              judgment upon this land. There is a need now to ask that solemn
+              question&#8288;&mdash;&ldquo;If in the land of peace wherein thou
+              trustedst, they wearied thee, then how wilt thou do in the
+              swelling of Jordan?&rdquo;
+            </p>
+            <p>
+              Those believers will stand firmest who have no dependence upon
+              self or upon creatures, but upon Jehovah our Righteousness. We
+              must be driven more to our Bibles, and to the mercy-seat, if we
+              are to stand in the evil day. Then we shall be able to say, like
+              David&#8288;&mdash;&ldquo;The proud have had me greatly in derision, yet
+              have I not declined from Thy law.&rdquo; &ldquo;Princes have
+              persecuted me without a cause, but my heart standeth in awe of
+              Thy word.&rdquo;
+            </p>
+            <p>
+              It has long been in my mind to prepare a scheme of Scripture
+              reading, in which as many as were made willing by God might
+              agree, so that the whole Bible might be read once by you in the
+              year, and all might be feeding in the same portion of the green
+              pasture at the same time.
+            </p>
+            <p className="signature">
+              <strong>Robert Murray M&rsquo;Cheyne</strong>
+              to his congregation at St Peter&rsquo;s, Dundee, December 1842
+            </p>
+          </div>
+        </section>
+      </main>
+
+      <footer className="colophon">
+        Readings follow Robert Murray M&rsquo;Cheyne&rsquo;s calendar.
+      </footer>
+    </div>
+  </ConfigProvider>
 }
 
 export default App;

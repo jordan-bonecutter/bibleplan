@@ -1,0 +1,19 @@
+{{template "top" .}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr>
+<td class="pl" valign="top" style="padding:34px 0 0 40px;">
+<div class="soft" style="font-family:Georgia,'Times New Roman',serif;font-size:12px;line-height:16px;font-weight:bold;letter-spacing:0.14em;text-transform:uppercase;color:#5a5e68;">Day {{.Total}} of {{.Total}}</div>
+<div class="ink headline" style="padding:10px 0 12px;font-family:Georgia,'Times New Roman',serif;font-size:38px;line-height:44px;color:#1b1d22;">The whole Bible, read&nbsp;through.</div>
+</td>
+{{template "ribbon" .}}
+</tr>
+<tr><td colspan="2" class="pl pr" style="padding:6px 40px 0;">{{template "progress" .}}</td></tr>
+<tr><td colspan="2" class="ink pl pr" style="padding:24px 40px 0;font-family:Georgia,'Times New Roman',serif;font-size:18px;line-height:28px;color:#1b1d22;">Congratulations on finishing your year with M&rsquo;Cheyne&rsquo;s calendar.</td></tr>
+{{if .Site.Link}}<tr><td colspan="2" class="ink pl pr" style="padding:14px 40px 0;font-family:Georgia,'Times New Roman',serif;font-size:18px;line-height:28px;color:#1b1d22;">Your daily emails end here. To read it through again, sign up for another year.</td></tr>
+<tr><td colspan="2" class="pl pr" style="padding:24px 40px 36px;">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+<td class="button" bgcolor="#1e3f6e" style="background-color:#1e3f6e;border-radius:3px;"><a href="{{.Site.Link}}" style="display:inline-block;padding:14px 26px;font-family:Georgia,'Times New Roman',serif;font-size:17px;line-height:22px;font-weight:bold;color:#fffefa;text-decoration:none;">Begin another year</a></td>
+</tr></table>
+</td></tr>{{else}}<tr><td colspan="2" class="ink pl pr" style="padding:14px 40px 36px;font-family:Georgia,'Times New Roman',serif;font-size:18px;line-height:28px;color:#1b1d22;">Your daily emails end here.</td></tr>{{end}}
+</table>
+{{template "bottom" .}}

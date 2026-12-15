@@ -1,0 +1,7 @@
+M'Cheyne Bible Reading Plan
+Day {{.Day}} of {{.Total}}
+
+{{range .Passages}}{{.}}
+{{end}}{{if .Site.Link}}
+You're receiving this because you signed up at {{.Site.Link}}
+{{end}}

@@ -1,0 +1,8 @@
+The whole Bible, read through.
+
+Congratulations on finishing your year with M'Cheyne's calendar.
+
+Your daily emails end here.{{if .Site.Link}} To read it through again, sign up for
+another year:
+
+{{.Site.Link}}{{end}}

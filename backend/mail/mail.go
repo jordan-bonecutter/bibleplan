@@ -1,0 +1,167 @@
+// Package mail renders the plan's emails: an HTML body with a plain-text
+// alternative, assembled into a MIME message ready for smtp.SendMail.
+package mail
+
+import (
+	"bytes"
+	"embed"
+	"fmt"
+	htmltemplate "html/template"
+	"mime"
+	"mime/multipart"
+	"mime/quotedprintable"
+	"net/textproto"
+	"net/url"
+	"regexp"
+	"strings"
+	texttemplate "text/template"
+
+	"git.jordanbonecutter.com/bibleplan/backend/calendar"
+)
+
+const PlanDays = len(calendar.MCheyne)
+
+//go:embed templates
+var templateFS embed.FS
+
+var (
+	htmlTemplates = htmltemplate.Must(htmltemplate.ParseFS(templateFS, "templates/*.html"))
+	textTemplates = texttemplate.Must(texttemplate.ParseFS(templateFS, "templates/*.txt"))
+)
+
+// Message is a rendered email, before addressing.
+type Message struct {
+	Subject string
+	Text    string
+	HTML    string
+}
+
+type site struct {
+	Link string // full URL, used for hrefs
+	Name string // what the link reads as, e.g. the bare hostname
+}
+
+type data struct {
+	Subject   string
+	Preheader string
+	Day       int
+	Total     int
+	Percent   int // of the plan completed, for the progress rule
+	Remainder int
+	Passages  []string
+	Site      site
+}
+
+// Daily renders the readings for the given day of the plan (1-based).
+// siteLink is where the reader signed up; it may be empty.
+func Daily(day int, passages [4]calendar.Passage, siteLink string) (Message, error) {
+	pretty := make([]string, len(passages))
+	for i, p := range passages {
+		pretty[i] = prettyPassage(p)
+	}
+
+	var preheader string
+	switch left := PlanDays - day; {
+	case left <= 0:
+		preheader = "The last day of the plan."
+	case left == 1:
+		preheader = "One day to go."
+	default:
+		preheader = fmt.Sprintf("%d days to go.", left)
+	}
+
+	d := newData(day, siteLink)
+	d.Subject = fmt.Sprintf("Day %d: %s", day, strings.Join(pretty, " · "))
+	d.Preheader = preheader
+	d.Passages = pretty
+	return render("daily", d)
+}
+
+// Congrats renders the email sent once a reader has finished the plan.
+// renewLink is where they can sign up for another year; it may be empty.
+func Congrats(renewLink string) (Message, error) {
+	d := newData(PlanDays, renewLink)
+	d.Subject = "You’ve finished your Bible reading plan"
+	d.Preheader = "The whole Bible, read through in a year."
+	return render("congrats", d)
+}
+
+// Bytes assembles the message as multipart/alternative, plain text first so
+// that clients prefer the HTML part.
+func (m Message) Bytes(from, to string) ([]byte, error) {
+	var buf bytes.Buffer
+	parts := multipart.NewWriter(&buf)
+
+	fmt.Fprintf(&buf, "From: %s\r\n", from)
+	fmt.Fprintf(&buf, "To: %s\r\n", to)
+	fmt.Fprintf(&buf, "Subject: %s\r\n", mime.QEncoding.Encode("utf-8", m.Subject))
+	fmt.Fprintf(&buf, "MIME-Version: 1.0\r\n")
+	fmt.Fprintf(&buf, "Content-Type: multipart/alternative; boundary=%q\r\n\r\n", parts.Boundary())
+
+	for _, part := range []struct{ contentType, body string }{
+		{"text/plain; charset=utf-8", m.Text},
+		{"text/html; charset=utf-8", m.HTML},
+	} {
+		w, err := parts.CreatePart(textproto.MIMEHeader{
+			"Content-Type":              {part.contentType},
+			"Content-Transfer-Encoding": {"quoted-printable"},
+		})
+		if err != nil {
+			return nil, err
+		}
+		qp := quotedprintable.NewWriter(w)
+		if _, err := qp.Write([]byte(part.body)); err != nil {
+			return nil, err
+		}
+		if err := qp.Close(); err != nil {
+			return nil, err
+		}
+	}
+
+	if err := parts.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func newData(day int, siteLink string) data {
+	day = min(max(day, 1), PlanDays)
+	// Round up so the rule shows a sliver on day one, but only fills on the last.
+	percent := (day*100 + PlanDays - 1) / PlanDays
+	if day < PlanDays {
+		percent = min(percent, 99)
+	}
+
+	d := data{
+		Day:       day,
+		Total:     PlanDays,
+		Percent:   percent,
+		Remainder: 100 - percent,
+		Site:      site{Link: siteLink, Name: siteLink},
+	}
+	if u, err := url.Parse(siteLink); err == nil && u.Host != "" {
+		d.Site.Name = u.Host
+	}
+	return d
+}
+
+func render(name string, d data) (Message, error) {
+	var html, text bytes.Buffer
+	if err := htmlTemplates.ExecuteTemplate(&html, name+".html", d); err != nil {
+		return Message{}, err
+	}
+	if err := textTemplates.ExecuteTemplate(&text, name+".txt", d); err != nil {
+		return Message{}, err
+	}
+	return Message{Subject: d.Subject, Text: text.String(), HTML: html.String()}, nil
+}
+
+// The calendar separates chapters as both "1,2" and "1 &2".
+var chapterSeparator = regexp.MustCompile(`\s*[,&]\s*`)
+
+// prettyPassage turns "Isaiah 9:7-21,10:1-4" into "Isaiah 9:7–21, 10:1–4"
+// and "Psalms 1 &2" into "Psalms 1, 2".
+func prettyPassage(p calendar.Passage) string {
+	s := chapterSeparator.ReplaceAllString(string(p), ", ")
+	return strings.ReplaceAll(s, "-", "–")
+}

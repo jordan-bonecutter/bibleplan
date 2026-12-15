@@ -1,38 +1,293 @@
-.App {
-  text-align: center;
+.page {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: clamp(36px, 7vw, 96px) clamp(20px, 5vw, 56px) 48px;
 }
 
-.App-logo {
-  height: 40vmin;
-  pointer-events: none;
+.eyebrow {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .App-logo {
-    animation: App-logo-spin infinite 20s linear;
-  }
+/* ---------- Hero: masthead + sign-up beside today's leaf ---------- */
+
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: clamp(40px, 7vw, 96px);
+  align-items: start;
 }
 
-.App-header {
-  background-color: #282c34;
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  font-size: calc(10px + 2vmin);
-  color: white;
+.masthead h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: clamp(40px, 6.2vw, 68px);
+  line-height: 1.02;
+  letter-spacing: -0.012em;
+  text-wrap: balance;
 }
 
-.App-link {
-  color: #61dafb;
+.lede {
+  margin: 22px 0 0;
+  max-width: 34em;
+  font-size: clamp(18px, 1.6vw, 20px);
+  line-height: 1.55;
+  color: var(--ink-soft);
+  text-wrap: pretty;
 }
 
-@keyframes App-logo-spin {
+.signup {
+  margin-top: 36px;
+  max-width: 440px;
+}
+
+.signup .ant-form-item {
+  margin-bottom: 22px;
+}
+
+.signup .ant-form-item-label {
+  padding-bottom: 6px;
+}
+
+.signup .ant-form-item-label > label {
+  height: auto;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.signup .ant-form-item-extra {
+  margin-top: 6px;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+
+.signup .ant-picker {
+  width: 100%;
+}
+
+.signup .ant-btn {
+  width: 100%;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+/* antd's calendar header buttons don't inherit the page font. */
+.ant-picker-dropdown button {
+  font-family: inherit;
+}
+
+.status {
+  min-height: 1.5em;
+  margin: 14px 0 0;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.status-ok {
+  color: var(--ok);
+}
+
+.status-err {
+  color: var(--bad);
+}
+
+/* ---------- The leaf: one day of the calendar ---------- */
+
+.leaf {
+  position: relative;
+  margin-top: 10px; /* room for the ribbon to hang over the top edge */
+  padding: 40px clamp(24px, 4vw, 44px) 30px;
+  background: var(--leaf);
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  box-shadow: var(--leaf-shadow);
+}
+
+.ribbon {
+  position: absolute;
+  top: -10px;
+  right: clamp(24px, 4vw, 44px);
+  width: 22px;
+  height: 92px;
+  background: var(--ribbon);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 11px), 0 100%);
+}
+
+.day {
+  margin: 10px 0 0;
+  font-family: var(--font-display);
+  font-size: clamp(52px, 7vw, 76px);
+  line-height: 1;
+  letter-spacing: -0.015em;
+  font-variant-numeric: lining-nums;
+}
+
+.day-of {
+  margin-left: 0.2em;
+  font-family: var(--font-text);
+  font-size: 17px;
+  letter-spacing: 0;
+  color: var(--ink-soft);
+}
+
+.progress {
+  height: 3px;
+  margin: 22px 0 8px;
+  background: var(--rule);
+}
+
+.progress span {
+  display: block;
+  height: 100%;
+  min-width: 3px;
+  background: var(--ink);
+  transition: width 0.4s ease;
+}
+
+.readings {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  transition: opacity 0.2s ease;
+}
+
+.readings.is-loading {
+  opacity: 0.45;
+}
+
+.readings li {
+  padding: 15px 0;
+  border-bottom: 1px solid var(--rule);
+  font-family: var(--font-display);
+  font-size: clamp(24px, 2.6vw, 29px);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  animation: settle 0.35s ease both;
+}
+
+.readings li:last-child {
+  padding-bottom: 4px;
+  border-bottom: 0;
+}
+
+.readings li.placeholder {
+  color: var(--rule);
+  animation: none;
+}
+
+.leaf-error {
+  margin: 14px 0 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--bad);
+}
+
+@keyframes settle {
   from {
-    transform: rotate(0deg);
+    opacity: 0;
+    transform: translateY(4px);
   }
-  to {
-    transform: rotate(360deg);
+}
+
+/* ---------- The letter ---------- */
+
+.letter {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+  gap: clamp(24px, 5vw, 72px);
+  margin-top: clamp(48px, 7vw, 88px);
+  padding-top: clamp(32px, 5vw, 56px);
+  border-top: 1px solid var(--rule);
+}
+
+.letter h2 {
+  margin: 12px 0 0;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: clamp(26px, 3vw, 34px);
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+.letter-body {
+  max-width: 34em;
+  font-size: clamp(18px, 1.5vw, 19px);
+  line-height: 1.65;
+  hanging-punctuation: first;
+}
+
+.letter-body p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.letter-body p + p {
+  text-indent: 1.6em;
+}
+
+.salutation {
+  font-size: 0.82em;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.letter-body .signature {
+  margin-top: 28px;
+  text-indent: 0;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.signature strong {
+  display: block;
+  font-family: var(--font-display);
+  font-style: italic;
+  font-weight: 400;
+  font-size: 22px;
+  color: var(--ink);
+}
+
+.colophon {
+  margin-top: clamp(56px, 8vw, 96px);
+  padding-top: 20px;
+  border-top: 1px solid var(--rule);
+  font-size: 15px;
+  color: var(--ink-soft);
+}
+
+/* ---------- Small screens ---------- */
+
+@media (max-width: 860px) {
+  .hero,
+  .letter {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .signup {
+    max-width: none;
+  }
+
+  .letter {
+    gap: 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .readings li,
+  .progress span,
+  .readings {
+    animation: none;
+    transition: none;
   }
 }

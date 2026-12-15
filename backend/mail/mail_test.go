@@ -1,0 +1,108 @@
+package mail
+
+import (
+	"bytes"
+	"io"
+	"mime"
+	"mime/multipart"
+	"mime/quotedprintable"
+	stdmail "net/mail"
+	"strings"
+	"testing"
+
+	"git.jordanbonecutter.com/bibleplan/backend/calendar"
+)
+
+const testSite = "https://bibleplan.example.com"
+
+func TestDailyRendersEveryDay(t *testing.T) {
+	for i, passages := range calendar.MCheyne {
+		msg, err := Daily(i+1, passages, testSite)
+		if err != nil {
+			t.Fatalf("day %d: %v", i+1, err)
+		}
+		for _, p := range passages {
+			want := prettyPassage(p)
+			if !strings.Contains(msg.HTML, want) || !strings.Contains(msg.Text, want) {
+				t.Errorf("day %d: %q missing from the email", i+1, want)
+			}
+		}
+	}
+}
+
+func TestDailyContent(t *testing.T) {
+	msg, err := Daily(131, calendar.MCheyne[130], testSite)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "Day 131: Numbers 20 · Psalms 58, 59 · Isaiah 9:7–21, 10:1–4 · James 3"; msg.Subject != want {
+		t.Errorf("subject = %q, want %q", msg.Subject, want)
+	}
+	for _, want := range []string{"Day&nbsp;131", "of 365", "234 days to go", `href="` + testSite + `"`, "bibleplan.example.com</a>"} {
+		if !strings.Contains(msg.HTML, want) {
+			t.Errorf("HTML is missing %q", want)
+		}
+	}
+}
+
+func TestProgressNeverOverflows(t *testing.T) {
+	for day := 1; day <= PlanDays; day++ {
+		d := newData(day, "")
+		if d.Percent < 1 || d.Percent+d.Remainder != 100 {
+			t.Fatalf("day %d: percent %d, remainder %d", day, d.Percent, d.Remainder)
+		}
+		if full := d.Percent == 100; full != (day == PlanDays) {
+			t.Fatalf("day %d: percent %d", day, d.Percent)
+		}
+	}
+}
+
+func TestBytesIsAMultipartMessage(t *testing.T) {
+	for name, build := range map[string]func() (Message, error){
+		"daily":    func() (Message, error) { return Daily(1, calendar.MCheyne[0], testSite) },
+		"congrats": func() (Message, error) { return Congrats(testSite) },
+	} {
+		msg, err := build()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		raw, err := msg.Bytes("plan@example.com", "reader@example.com")
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+
+		parsed, err := stdmail.ReadMessage(bytes.NewReader(raw))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		subject, err := new(mime.WordDecoder).DecodeHeader(parsed.Header.Get("Subject"))
+		if err != nil || subject != msg.Subject {
+			t.Errorf("%s: subject = %q (%v), want %q", name, subject, err, msg.Subject)
+		}
+
+		mediaType, params, err := mime.ParseMediaType(parsed.Header.Get("Content-Type"))
+		if err != nil || mediaType != "multipart/alternative" {
+			t.Fatalf("%s: content type %q (%v)", name, mediaType, err)
+		}
+		parts := multipart.NewReader(parsed.Body, params["boundary"])
+		for _, want := range []struct{ contentType, body string }{
+			{"text/plain; charset=utf-8", msg.Text},
+			{"text/html; charset=utf-8", msg.HTML},
+		} {
+			part, err := parts.NextRawPart()
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			if got := part.Header.Get("Content-Type"); got != want.contentType {
+				t.Errorf("%s: part type %q, want %q", name, got, want.contentType)
+			}
+			body, err := io.ReadAll(quotedprintable.NewReader(part))
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			if got := strings.ReplaceAll(string(body), "\r\n", "\n"); got != want.body {
+				t.Errorf("%s: %s body did not survive encoding", name, want.contentType)
+			}
+		}
+	}
+}

@@ -3,13 +3,13 @@ package main
 import (
 	"database/sql"
 	_ "embed"
-	"fmt"
 	"log"
 	"net/smtp"
 	"sync"
 	"time"
 
 	"git.jordanbonecutter.com/bibleplan/backend/calendar"
+	"git.jordanbonecutter.com/bibleplan/backend/mail"
 	"github.com/BurntSushi/toml"
 	_ "github.com/mattn/go-sqlite3"
 	. "github.com/workspace-9/erk"
@@ -83,7 +83,7 @@ func doSubscriber(
 	  }
     } else {
 	  emailAction = func() error {
-		  return sendDailyEmail(email, calendar.MCheyne[daysSinceSubscription])
+		  return sendDailyEmail(email, daysSinceSubscription+1, calendar.MCheyne[daysSinceSubscription])
 	  }
     }
 
@@ -101,32 +101,31 @@ func doSubscriber(
 }
 
 func sendCongratsEmail(to string) error {
-  return smtp.SendMail(
-    config.Email.Addr,
-    smtp.PlainAuth("", config.Email.User, config.Email.Password, config.Email.Host),
-    config.Email.User, []string{to}, basicEmail(config.Email.User, to, "You've Finished your daily bible reading!", `Congrats on finishing your bible plan!
-Visit %s to renew another year of your plan!
-  `, config.RenewLink))
+	msg, err := mail.Congrats(config.RenewLink)
+	if err != nil {
+		return err
+	}
+	return send(to, msg)
 }
 
-func sendDailyEmail(to string, plan [4]calendar.Passage) error {
-  return smtp.SendMail(
-    config.Email.Addr,
-    smtp.PlainAuth("", config.Email.User, config.Email.Password, config.Email.Host),
-    config.Email.User, []string{to}, basicEmail(config.Email.User, to, "Daily Bible Reading", `
-Your daily bible readings are:
-%s
-%s
-%s
-%s
-    `, plan[0], plan[1], plan[2], plan[3]))
+// day is the reader's day of the plan, counting from 1.
+func sendDailyEmail(to string, day int, plan [4]calendar.Passage) error {
+	msg, err := mail.Daily(day, plan, config.RenewLink)
+	if err != nil {
+		return err
+	}
+	return send(to, msg)
 }
 
-func basicEmail(
-  from, to, subject, body string,
-  args ...any,
-) []byte {
-  return []byte(fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\n\r\n", from, to, subject) + fmt.Sprintf(body, args...))
+func send(to string, msg mail.Message) error {
+	data, err := msg.Bytes(config.Email.User, to)
+	if err != nil {
+		return err
+	}
+	return smtp.SendMail(
+		config.Email.Addr,
+		smtp.PlainAuth("", config.Email.User, config.Email.Password, config.Email.Host),
+		config.Email.User, []string{to}, data)
 }
 
 func loadConfig() error {

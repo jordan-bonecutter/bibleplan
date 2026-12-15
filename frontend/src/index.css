@@ -1,13 +1,58 @@
-body {
-  margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
-    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
-    sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+/* Palette: paper and ink, Presbyterian blue for actions, and one crimson
+   ribbon. The antd theme in App.js mirrors a few of these — keep in sync. */
+:root {
+  color-scheme: light dark;
+
+  --paper: #f4f1e9;
+  --leaf: #fffefa;
+  --ink: #1b1d22;
+  --ink-soft: #5a5e68;
+  --rule: #d8d2c4;
+  --accent: #1e3f6e;
+  --ribbon: #a3212f;
+  --ok: #2c6541;
+  --bad: #a3212f;
+  --leaf-shadow: 0 1px 0 rgba(27, 29, 34, 0.04), 0 28px 48px -36px rgba(27, 29, 34, 0.45);
+
+  --font-display: 'Old Standard TT', Georgia, 'Times New Roman', serif;
+  --font-text: 'Source Serif 4 Variable', Georgia, 'Times New Roman', serif;
 }
 
-code {
-  font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
-    monospace;
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #12151b;
+    --leaf: #1a1e26;
+    --ink: #ece8de;
+    --ink-soft: #a5a8b0;
+    --rule: #2e3440;
+    --accent: #9dbdeb;
+    --ribbon: #c9414f;
+    --ok: #8fcf9f;
+    --bad: #f08a94;
+    --leaf-shadow: 0 28px 48px -36px rgba(0, 0, 0, 0.8);
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-text);
+  font-size: 18px;
+  line-height: 1.6;
+  font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--leaf);
 }
