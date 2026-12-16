@@ -17,7 +17,7 @@ const testSite = "https://bibleplan.example.com"
 
 func TestDailyRendersEveryDay(t *testing.T) {
 	for i, passages := range calendar.MCheyne {
-		msg, err := Daily(i+1, passages, testSite)
+		msg, err := Daily(i+1, passages, testSite, "reader@example.com")
 		if err != nil {
 			t.Fatalf("day %d: %v", i+1, err)
 		}
@@ -31,14 +31,14 @@ func TestDailyRendersEveryDay(t *testing.T) {
 }
 
 func TestDailyContent(t *testing.T) {
-	msg, err := Daily(131, calendar.MCheyne[130], testSite)
+	msg, err := Daily(131, calendar.MCheyne[130], testSite, "a+b@example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := "Day 131: Numbers 20 · Psalms 58, 59 · Isaiah 9:7–21, 10:1–4 · James 3"; msg.Subject != want {
 		t.Errorf("subject = %q, want %q", msg.Subject, want)
 	}
-	for _, want := range []string{"Day&nbsp;131", "of 365", "234 days to go", `href="` + testSite + `"`, "bibleplan.example.com</a>"} {
+	for _, want := range []string{"Day&nbsp;131", "of 365", "234 days to go", `href="` + testSite + `"`, "bibleplan.example.com</a>", `href="` + testSite + `?cancel=a%2Bb%40example.com"`} {
 		if !strings.Contains(msg.HTML, want) {
 			t.Errorf("HTML is missing %q", want)
 		}
@@ -59,7 +59,7 @@ func TestProgressNeverOverflows(t *testing.T) {
 
 func TestBytesIsAMultipartMessage(t *testing.T) {
 	for name, build := range map[string]func() (Message, error){
-		"daily":    func() (Message, error) { return Daily(1, calendar.MCheyne[0], testSite) },
+		"daily":    func() (Message, error) { return Daily(1, calendar.MCheyne[0], testSite, "reader@example.com") },
 		"congrats": func() (Message, error) { return Congrats(testSite) },
 	} {
 		msg, err := build()

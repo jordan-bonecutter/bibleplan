@@ -4,4 +4,5 @@ Day {{.Day}} of {{.Total}}
 {{range .Passages}}{{.}}
 {{end}}{{if .Site.Link}}
 You're receiving this because you signed up at {{.Site.Link}}
-{{end}}
+{{if .CancelLink}}To stop these emails, cancel your plan: {{.CancelLink}}
+{{end}}{{end}}

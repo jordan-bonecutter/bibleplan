@@ -291,3 +291,26 @@
     transition: none;
   }
 }
+
+/* ---------- Cancelling a plan ---------- */
+
+.cancel {
+  max-width: 560px;
+  min-height: 46vh;
+}
+
+.cancel .ant-btn {
+  margin-top: 32px;
+  font-weight: 600;
+}
+
+.cancel b {
+  color: var(--ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.cancel-back a {
+  color: var(--accent);
+  text-underline-offset: 3px;
+}

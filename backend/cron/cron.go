@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	_ "embed"
 	"log"
+	"math"
 	"net/smtp"
 	"sync"
 	"time"
@@ -69,7 +70,8 @@ func doSubscriber(
 	now float64,
 	onDelete func(),
 ) error {
-    daysSinceSubscription := int((now - startTime)/(3600*24))
+    // Floor, not truncate: a plan starting later today must not count as day 0 yet.
+    daysSinceSubscription := int(math.Floor((now - startTime)/(3600*24)))
     log.Println(email, daysSinceSubscription)
     if daysSinceSubscription < 0 {
 	  return nil
@@ -110,7 +112,7 @@ func sendCongratsEmail(to string) error {
 
 // day is the reader's day of the plan, counting from 1.
 func sendDailyEmail(to string, day int, plan [4]calendar.Passage) error {
-	msg, err := mail.Daily(day, plan, config.RenewLink)
+	msg, err := mail.Daily(day, plan, config.RenewLink, to)
 	if err != nil {
 		return err
 	}

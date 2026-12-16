@@ -28,7 +28,7 @@ func main() {
 		log.Fatalf("day must be between 1 and %d", mail.PlanDays)
 	}
 
-	daily, err := mail.Daily(*day, calendar.MCheyne[*day-1], *site)
+	daily, err := mail.Daily(*day, calendar.MCheyne[*day-1], *site, "reader@example.com")
 	if err != nil {
 		log.Fatal(err)
 	}

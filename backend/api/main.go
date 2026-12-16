@@ -33,9 +33,9 @@ func main() {
       panic(BadRequest(fmt.Errorf("Email was empty")))
     }
     start := float64(request.StartDay.UnixMilli())/1000
-    _, ok := calendar.MCheyne.On(request.StartDay)
+    _, ok := readingFor(request.StartDay)
     if !ok {
-      panic(BadRequest(fmt.Errorf("Enter a day within the last year")))
+      panic(BadRequest(fmt.Errorf("Enter a day within a year of today")))
     }
     Try(db.Exec(`
       INSERT INTO subscribers(
@@ -58,13 +58,26 @@ func main() {
     log.Println(startDayStr)
     var startDay time.Time
     Must(BadRequest(json.Unmarshal([]byte(`"` + startDayStr + `"`), &startDay)))
-    p, ok := calendar.MCheyne.On(startDay)
+    p, ok := readingFor(startDay)
     if !ok {
-      panic(BadRequest(fmt.Errorf("Enter a day within the last year")))
+      panic(BadRequest(fmt.Errorf("Enter a day within a year of today")))
     }
     Must(json.NewEncoder(w).Encode(p))
   })
   Must(http.ListenAndServe(":7771", PanicHandler(cors{mux})))
+}
+
+// readingFor gives today's reading for a plan started at start. A plan that
+// starts up to a year from now is allowed, and previews its first day.
+func readingFor(start time.Time) (passages [4]calendar.Passage, ok bool) {
+  now := time.Now()
+  if start.After(now) {
+    if start.After(now.AddDate(1, 0, 1)) {
+      return passages, false
+    }
+    return calendar.MCheyne[0], true
+  }
+  return calendar.MCheyne.On(start)
 }
 
 type cors struct {
@@ -77,6 +90,7 @@ func (c cors) ServeHTTP(w http.ResponseWriter, r *http.Request) {
   w.Header().Add("Access-Control-Allow-Methods", "OPTIONS")
   w.Header().Add("Access-Control-Allow-Methods", "GET")
   w.Header().Add("Access-Control-Allow-Methods", "PUT")
+  w.Header().Add("Access-Control-Allow-Methods", "DELETE")
   if r.Method == http.MethodOptions {
     w.WriteHeader(http.StatusNoContent)
     return

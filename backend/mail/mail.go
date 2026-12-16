@@ -50,11 +50,14 @@ type data struct {
 	Remainder int
 	Passages  []string
 	Site      site
+	// CancelLink opens the site's cancel page for this reader; may be empty.
+	CancelLink string
 }
 
 // Daily renders the readings for the given day of the plan (1-based).
-// siteLink is where the reader signed up; it may be empty.
-func Daily(day int, passages [4]calendar.Passage, siteLink string) (Message, error) {
+// siteLink is where the reader signed up; it may be empty. to is the reader's
+// address, used for the link that cancels their plan.
+func Daily(day int, passages [4]calendar.Passage, siteLink, to string) (Message, error) {
 	pretty := make([]string, len(passages))
 	for i, p := range passages {
 		pretty[i] = prettyPassage(p)
@@ -74,6 +77,7 @@ func Daily(day int, passages [4]calendar.Passage, siteLink string) (Message, err
 	d.Subject = fmt.Sprintf("Day %d: %s", day, strings.Join(pretty, " · "))
 	d.Preheader = preheader
 	d.Passages = pretty
+	d.CancelLink = cancelLink(siteLink, to)
 	return render("daily", d)
 }
 
@@ -122,6 +126,19 @@ func (m Message) Bytes(from, to string) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// cancelLink points at the site's cancel page for one reader, which asks them
+// to confirm before anything is deleted.
+func cancelLink(siteLink, to string) string {
+	u, err := url.Parse(siteLink)
+	if err != nil || u.Host == "" || to == "" {
+		return ""
+	}
+	q := u.Query()
+	q.Set("cancel", to)
+	u.RawQuery = q.Encode()
+	return u.String()
 }
 
 func newData(day int, siteLink string) data {
