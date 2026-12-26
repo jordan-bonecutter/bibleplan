@@ -37,10 +37,15 @@ func main() {
 		log.Fatal(err)
 	}
 
+	confirm, err := mail.Confirm(*site, "0123456789abcdef0123456789abcdef")
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		log.Fatal(err)
 	}
-	for name, msg := range map[string]mail.Message{"daily": daily, "congrats": congrats} {
+	for name, msg := range map[string]mail.Message{"daily": daily, "congrats": congrats, "confirm": confirm} {
 		for ext, body := range map[string]string{".html": msg.HTML, ".txt": msg.Text} {
 			path := filepath.Join(dir, name+ext)
 			if err := os.WriteFile(path, []byte(body), 0o644); err != nil {

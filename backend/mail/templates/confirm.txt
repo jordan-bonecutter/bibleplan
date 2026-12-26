@@ -1,0 +1,11 @@
+M'Cheyne Bible Reading Plan
+
+Confirm your reading plan.
+
+Confirm this address and each day's readings from M'Cheyne's calendar will be
+sent here. The link works for 24 hours:
+
+{{.ConfirmLink}}
+
+Someone entered this address at {{.Site.Link}}
+If it wasn't you, ignore this email and you won't hear from us again.

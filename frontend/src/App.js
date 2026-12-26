@@ -122,9 +122,7 @@ function Plan() {
         }),
       });
       if (resp.status === 200)
-        setSignup({ kind: 'ok', text: startsLater(date)
-          ? `You’re signed up. Your readings start on ${date.format('D MMMM YYYY')} and will be sent to ${email}.`
-          : `You’re signed up. Each day’s readings will be sent to ${email}.` });
+        setSignup({ kind: 'ok', text: `Almost there. We sent a link to ${email}. Open it to confirm your address and your readings will begin.` });
       else
         setSignup({ kind: 'err', text: `Couldn’t sign you up: ${await resp.text()}` });
     } catch (err) {
@@ -170,7 +168,7 @@ function Plan() {
           <Form.Item
             name="email"
             label="Email"
-            extra="Already signed up? Submitting again moves your start date."
+            extra="We’ll email you a link to confirm. Already signed up? Submitting again moves your start date."
             normalize={value => (value || '').trim()}
             rules={[{ required: true, type: 'email', message: 'Enter your email address' }]}
           >
@@ -271,10 +269,55 @@ function Cancel({ email }) {
   </main>
 }
 
+// Reached from the link in the confirmation email. A sign-up only counts once
+// the button here is pressed.
+function Confirm({ token }) {
+  const [state, setState] = useState({ kind: 'idle', text: '' });
+
+  const confirm = async () => {
+    setState({ kind: 'busy', text: '' });
+    try {
+      const resp = await fetch(`${api}/plan/confirm`, {
+        method: 'POST',
+        body: JSON.stringify({ token }),
+      });
+      if (resp.status === 200)
+        setState({ kind: 'ok', text: '', plan: await resp.json() });
+      else
+        setState({ kind: 'err', text: `Couldn’t confirm your plan: ${await resp.text()}` });
+    } catch (err) {
+      setState({ kind: 'err', text: `Couldn’t confirm your plan: ${err.message}` });
+    }
+  };
+
+  const start = state.plan ? dayjs(state.plan.startDay) : null;
+
+  return <main className="cancel">
+    <header className="masthead">
+      <h1>{state.kind === 'ok' ? 'You’re signed up' : 'Confirm your plan'}</h1>
+      <p className="lede">
+        {state.kind === 'ok'
+          ? (startsLater(start)
+            ? <>Your readings start on {start.format('D MMMM YYYY')} and will be sent to <b>{state.plan.email}</b>.</>
+            : <>Each day&rsquo;s readings will be sent to <b>{state.plan.email}</b>.</>)
+          : <>Confirm your email address to start receiving each day&rsquo;s readings.</>}
+      </p>
+    </header>
+    {state.kind !== 'ok' &&
+      <Button type="primary" size="large" loading={state.kind === 'busy'} onClick={confirm}>
+        Confirm my plan
+      </Button>}
+    <p className={`status status-${state.kind}`} role="status">{state.text}</p>
+    <p className="cancel-back"><a href={window.location.pathname}>Back to the reading plan</a></p>
+  </main>
+}
+
 function App() {
   const dark = usePrefersDark();
   const palette = dark ? palettes.dark : palettes.light;
-  const cancelEmail = new URLSearchParams(window.location.search).get('cancel');
+  const params = new URLSearchParams(window.location.search);
+  const cancelEmail = params.get('cancel');
+  const confirmToken = params.get('confirm');
 
   return <ConfigProvider theme={{
     algorithm: dark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
@@ -297,7 +340,9 @@ function App() {
     },
   }}>
     <div className="page">
-      {cancelEmail ? <Cancel email={cancelEmail}/> : <Plan/>}
+      {confirmToken ? <Confirm token={confirmToken}/>
+        : cancelEmail ? <Cancel email={cancelEmail}/>
+        : <Plan/>}
 
       <footer className="colophon">
         Readings follow Robert Murray M&rsquo;Cheyne&rsquo;s calendar.

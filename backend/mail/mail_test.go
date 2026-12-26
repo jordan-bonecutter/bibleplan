@@ -45,6 +45,25 @@ func TestDailyContent(t *testing.T) {
 	}
 }
 
+func TestConfirmContent(t *testing.T) {
+	msg, err := Confirm(testSite, "abc123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := testSite + "?confirm=abc123"
+	if !strings.Contains(msg.HTML, `href="`+link+`"`) || !strings.Contains(msg.Text, link) {
+		t.Errorf("confirmation link %q missing from the email", link)
+	}
+	for _, body := range []string{msg.HTML, msg.Text} {
+		if strings.Contains(body, "cancel your plan") || strings.Contains(body, "receiving this because") {
+			t.Error("confirmation email has the subscriber footer")
+		}
+	}
+	if _, err := Confirm("", "abc123"); err == nil {
+		t.Error("Confirm without a site link should fail")
+	}
+}
+
 func TestProgressNeverOverflows(t *testing.T) {
 	for day := 1; day <= PlanDays; day++ {
 		d := newData(day, "")
@@ -61,6 +80,7 @@ func TestBytesIsAMultipartMessage(t *testing.T) {
 	for name, build := range map[string]func() (Message, error){
 		"daily":    func() (Message, error) { return Daily(1, calendar.MCheyne[0], testSite, "reader@example.com") },
 		"congrats": func() (Message, error) { return Congrats(testSite) },
+		"confirm":  func() (Message, error) { return Confirm(testSite, "abc123") },
 	} {
 		msg, err := build()
 		if err != nil {

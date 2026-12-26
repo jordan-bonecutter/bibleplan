@@ -10,6 +10,7 @@ import (
 	"mime"
 	"mime/multipart"
 	"mime/quotedprintable"
+	"net/smtp"
 	"net/textproto"
 	"net/url"
 	"regexp"
@@ -52,6 +53,22 @@ type data struct {
 	Site      site
 	// CancelLink opens the site's cancel page for this reader; may be empty.
 	CancelLink string
+	// ConfirmLink finishes a sign-up; set only on the confirmation email.
+	ConfirmLink string
+}
+
+// SMTP is the account the emails are sent from.
+type SMTP struct {
+	User, Password, Addr, Host string
+}
+
+// Send delivers m to one reader.
+func (s SMTP) Send(to string, m Message) error {
+	data, err := m.Bytes(s.User, to)
+	if err != nil {
+		return err
+	}
+	return smtp.SendMail(s.Addr, smtp.PlainAuth("", s.User, s.Password, s.Host), s.User, []string{to}, data)
 }
 
 // Daily renders the readings for the given day of the plan (1-based).
@@ -88,6 +105,25 @@ func Congrats(renewLink string) (Message, error) {
 	d.Subject = "You’ve finished your Bible reading plan"
 	d.Preheader = "The whole Bible, read through in a year."
 	return render("congrats", d)
+}
+
+// Confirm renders the email that asks a new reader to confirm their address.
+// Nothing else is sent to them until they open the link, which carries token
+// to the site's confirm page.
+func Confirm(siteLink, token string) (Message, error) {
+	u, err := url.Parse(siteLink)
+	if err != nil || u.Host == "" {
+		return Message{}, fmt.Errorf("mail: confirmation needs a site link, got %q", siteLink)
+	}
+	q := u.Query()
+	q.Set("confirm", token)
+	u.RawQuery = q.Encode()
+
+	d := newData(1, siteLink)
+	d.Subject = "Confirm your Bible reading plan"
+	d.Preheader = "One click and your daily readings begin."
+	d.ConfirmLink = u.String()
+	return render("confirm", d)
 }
 
 // Bytes assembles the message as multipart/alternative, plain text first so

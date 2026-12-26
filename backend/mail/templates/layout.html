@@ -56,7 +56,7 @@
 
 {{define "bottom"}}
 </td></tr>
-{{if .Site.Link}}<tr><td class="soft" style="padding:18px 2px 0;font-family:Georgia,'Times New Roman',serif;font-size:13px;line-height:20px;color:#5a5e68;">You&rsquo;re receiving this because you signed up at <a class="soft" href="{{.Site.Link}}" style="color:#5a5e68;text-decoration:underline;">{{.Site.Name}}</a>.{{if .CancelLink}} To stop these emails, <a class="soft" href="{{.CancelLink}}" style="color:#5a5e68;text-decoration:underline;">cancel your plan</a>.{{end}}</td></tr>{{end}}
+{{if .ConfirmLink}}<tr><td class="soft" style="padding:18px 2px 0;font-family:Georgia,'Times New Roman',serif;font-size:13px;line-height:20px;color:#5a5e68;">Someone entered this address at <a class="soft" href="{{.Site.Link}}" style="color:#5a5e68;text-decoration:underline;">{{.Site.Name}}</a>. If it wasn&rsquo;t you, ignore this email and you won&rsquo;t hear from us again.</td></tr>{{else if .Site.Link}}<tr><td class="soft" style="padding:18px 2px 0;font-family:Georgia,'Times New Roman',serif;font-size:13px;line-height:20px;color:#5a5e68;">You&rsquo;re receiving this because you signed up at <a class="soft" href="{{.Site.Link}}" style="color:#5a5e68;text-decoration:underline;">{{.Site.Name}}</a>.{{if .CancelLink}} To stop these emails, <a class="soft" href="{{.CancelLink}}" style="color:#5a5e68;text-decoration:underline;">cancel your plan</a>.{{end}}</td></tr>{{end}}
 </table>
 </td></tr>
 </table>
