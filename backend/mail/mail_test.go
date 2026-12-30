@@ -64,6 +64,45 @@ func TestConfirmContent(t *testing.T) {
 	}
 }
 
+func TestUnsubscribeHeader(t *testing.T) {
+	link := UnsubscribeLink(testSite+"/", "s3cret", "a+b@example.com")
+	want := testSite + "/api/v1/unsubscribe?email=a%2Bb%40example.com&token=" + UnsubscribeToken("s3cret", "a+b@example.com")
+	if link != want {
+		t.Fatalf("link = %q, want %q", link, want)
+	}
+	if !ValidUnsubscribeToken("s3cret", "a+b@example.com", UnsubscribeToken("s3cret", "a+b@example.com")) {
+		t.Error("the reader's own token was rejected")
+	}
+	if ValidUnsubscribeToken("s3cret", "other@example.com", UnsubscribeToken("s3cret", "a+b@example.com")) ||
+		ValidUnsubscribeToken("", "a+b@example.com", UnsubscribeToken("", "a+b@example.com")) {
+		t.Error("a token was accepted for the wrong reader, or with no secret")
+	}
+	if UnsubscribeLink(testSite, "", "a+b@example.com") != "" {
+		t.Error("a link was made without a secret")
+	}
+
+	msg, err := Daily(1, calendar.MCheyne[0], testSite, "a+b@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := msg.Bytes("plan@example.com", "a+b@example.com")
+	if strings.Contains(string(raw), "List-Unsubscribe") {
+		t.Error("header present without a link")
+	}
+	msg.Unsubscribe = link
+	raw, _ = msg.Bytes("plan@example.com", "a+b@example.com")
+	parsed, err := stdmail.ReadMessage(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := parsed.Header.Get("List-Unsubscribe"); got != "<"+link+">" {
+		t.Errorf("List-Unsubscribe = %q", got)
+	}
+	if got := parsed.Header.Get("List-Unsubscribe-Post"); got != "List-Unsubscribe=One-Click" {
+		t.Errorf("List-Unsubscribe-Post = %q", got)
+	}
+}
+
 func TestProgressNeverOverflows(t *testing.T) {
 	for day := 1; day <= PlanDays; day++ {
 		d := newData(day, "")

@@ -4,7 +4,11 @@ package mail
 
 import (
 	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
+	"crypto/tls"
 	"embed"
+	"encoding/hex"
 	"fmt"
 	htmltemplate "html/template"
 	"mime"
@@ -35,6 +39,10 @@ type Message struct {
 	Subject string
 	Text    string
 	HTML    string
+	// Unsubscribe, if set, is a link that cancels the reader's plan when a
+	// mail client POSTs to it. It becomes the List-Unsubscribe header, which
+	// mail clients show as their own unsubscribe button.
+	Unsubscribe string
 }
 
 type site struct {
@@ -69,6 +77,93 @@ func (s SMTP) Send(to string, m Message) error {
 		return err
 	}
 	return smtp.SendMail(s.Addr, smtp.PlainAuth("", s.User, s.Password, s.Host), s.User, []string{to}, data)
+}
+
+// Session is one signed-in connection that any number of messages can be
+// sent over. Mail providers limit how often an account may sign in, so a
+// batch of emails should share a session.
+type Session struct {
+	from   string
+	client *smtp.Client
+}
+
+// Dial connects and signs in.
+func (s SMTP) Dial() (*Session, error) {
+	client, err := smtp.Dial(s.Addr)
+	if err != nil {
+		return nil, err
+	}
+	if ok, _ := client.Extension("STARTTLS"); ok {
+		if err := client.StartTLS(&tls.Config{ServerName: s.Host}); err != nil {
+			client.Close()
+			return nil, err
+		}
+	}
+	if err := client.Auth(smtp.PlainAuth("", s.User, s.Password, s.Host)); err != nil {
+		client.Close()
+		return nil, err
+	}
+	return &Session{from: s.User, client: client}, nil
+}
+
+// Send delivers m to one reader. After an error the session can still be
+// used for the next message, unless the connection itself has gone.
+func (s *Session) Send(to string, m Message) error {
+	data, err := m.Bytes(s.from, to)
+	if err != nil {
+		return err
+	}
+	if err := s.send(to, data); err != nil {
+		s.client.Reset()
+		return err
+	}
+	return nil
+}
+
+func (s *Session) send(to string, data []byte) error {
+	if err := s.client.Mail(s.from); err != nil {
+		return err
+	}
+	if err := s.client.Rcpt(to); err != nil {
+		return err
+	}
+	w, err := s.client.Data()
+	if err != nil {
+		return err
+	}
+	if _, err := w.Write(data); err != nil {
+		return err
+	}
+	return w.Close()
+}
+
+// Close signs out.
+func (s *Session) Close() error {
+	return s.client.Quit()
+}
+
+// UnsubscribeToken proves an unsubscribe link was made by us for this reader.
+func UnsubscribeToken(secret, email string) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(email))
+	return hex.EncodeToString(mac.Sum(nil))[:32]
+}
+
+// ValidUnsubscribeToken reports whether token is the one for email.
+func ValidUnsubscribeToken(secret, email, token string) bool {
+	return secret != "" && hmac.Equal([]byte(token), []byte(UnsubscribeToken(secret, email)))
+}
+
+// UnsubscribeLink is the API address that cancels one reader's plan, for
+// Message.Unsubscribe. It is empty without a site link or a secret.
+func UnsubscribeLink(siteLink, secret, email string) string {
+	u, err := url.Parse(siteLink)
+	if err != nil || u.Host == "" || secret == "" || email == "" {
+		return ""
+	}
+	u = u.JoinPath("api/v1/unsubscribe")
+	u.RawQuery = url.Values{"email": {email}, "token": {UnsubscribeToken(secret, email)}}.Encode()
+	return u.String()
 }
 
 // Daily renders the readings for the given day of the plan (1-based).
@@ -135,6 +230,10 @@ func (m Message) Bytes(from, to string) ([]byte, error) {
 	fmt.Fprintf(&buf, "From: %s\r\n", from)
 	fmt.Fprintf(&buf, "To: %s\r\n", to)
 	fmt.Fprintf(&buf, "Subject: %s\r\n", mime.QEncoding.Encode("utf-8", m.Subject))
+	if m.Unsubscribe != "" {
+		fmt.Fprintf(&buf, "List-Unsubscribe: <%s>\r\n", m.Unsubscribe)
+		fmt.Fprintf(&buf, "List-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n")
+	}
 	fmt.Fprintf(&buf, "MIME-Version: 1.0\r\n")
 	fmt.Fprintf(&buf, "Content-Type: multipart/alternative; boundary=%q\r\n\r\n", parts.Boundary())
 

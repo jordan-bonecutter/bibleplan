@@ -1,9 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"database/sql"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -50,7 +54,9 @@ func newFixture(t *testing.T) *fixture {
 			f.outbox = append(f.outbox, sent{to, msg})
 			return nil
 		},
-		now: func() time.Time { return f.now },
+		now:     func() time.Time { return f.now },
+		secret:  "s3cret",
+		captcha: newCaptcha(),
 	}
 	f.handler = PanicHandler(f.s.routes())
 	return f
@@ -62,8 +68,18 @@ func (f *fixture) do(method, path, body string) *httptest.ResponseRecorder {
 	return w
 }
 
+// signUp submits the form as a person would, with the code read correctly.
 func (f *fixture) signUp(email string) *httptest.ResponseRecorder {
-	return f.do("PUT", "/api/v1/plan", fmt.Sprintf(`{"email":%q,"startDay":%q}`, email, f.now.Format(time.RFC3339)))
+	token, code, err := f.s.captcha.issueCode(f.now)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return f.signUpWith(email, token, code)
+}
+
+func (f *fixture) signUpWith(email, captcha, code string) *httptest.ResponseRecorder {
+	return f.do("PUT", "/api/v1/plan", fmt.Sprintf(`{"email":%q,"startDay":%q,"elapsed":20000,"captcha":%q,"code":%q}`,
+		email, f.now.Format(time.RFC3339), captcha, code))
 }
 
 func (f *fixture) confirm(token string) *httptest.ResponseRecorder {
@@ -207,5 +223,114 @@ func TestFailedSendCanBeRetried(t *testing.T) {
 	f.sendErr = nil
 	if w := f.signUp("reader@example.com"); w.Code != http.StatusOK {
 		t.Errorf("retry: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestBotsAreDroppedQuietly(t *testing.T) {
+	f := newFixture(t)
+	start := f.now.Format(time.RFC3339)
+
+	for name, body := range map[string]string{
+		"filled the hidden field": fmt.Sprintf(`{"email":"a@example.com","startDay":%q,"elapsed":20000,"website":"http://spam.example"}`, start),
+		"submitted in a second":   fmt.Sprintf(`{"email":"a@example.com","startDay":%q,"elapsed":1300}`, start),
+		"skipped the form":        fmt.Sprintf(`{"email":"a@example.com","startDay":%q}`, start),
+	} {
+		if w := f.do("PUT", "/api/v1/plan", body); w.Code != http.StatusOK {
+			t.Errorf("%s: %d, want 200", name, w.Code)
+		}
+	}
+	if len(f.outbox) != 0 {
+		t.Errorf("%d emails sent to bots, want 0", len(f.outbox))
+	}
+}
+
+func TestSignUpNeedsTheCode(t *testing.T) {
+	f := newFixture(t)
+	token, code, err := f.s.captcha.issueCode(f.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrong := "00000"
+	if code == wrong {
+		wrong = "11111"
+	}
+
+	if w := f.signUpWith("a@example.com", "", ""); w.Code != http.StatusForbidden {
+		t.Errorf("no code: %d, want 403", w.Code)
+	}
+	if w := f.signUpWith("a@example.com", "1.2.3.4", code); w.Code != http.StatusForbidden {
+		t.Errorf("made-up token: %d, want 403", w.Code)
+	}
+	if w := f.signUpWith("a@example.com", token, wrong); w.Code != http.StatusForbidden {
+		t.Errorf("wrong code: %d, want 403", w.Code)
+	}
+	// A wrong guess uses the code up, so the right answer no longer works.
+	if w := f.signUpWith("a@example.com", token, code); w.Code != http.StatusForbidden {
+		t.Errorf("right code after a wrong guess: %d, want 403", w.Code)
+	}
+
+	token, code, _ = f.s.captcha.issueCode(f.now)
+	if w := f.signUpWith("a@example.com", token, " "+code[:2]+" "+code[2:]); w.Code != http.StatusOK {
+		t.Errorf("right code: %d %s", w.Code, w.Body)
+	}
+	if w := f.signUpWith("b@example.com", token, code); w.Code != http.StatusForbidden {
+		t.Errorf("code used twice: %d, want 403", w.Code)
+	}
+
+	token, code, _ = f.s.captcha.issueCode(f.now)
+	f.now = f.now.Add(captchaLife + time.Minute)
+	if w := f.signUpWith("c@example.com", token, code); w.Code != http.StatusForbidden {
+		t.Errorf("expired code: %d, want 403", w.Code)
+	}
+	if len(f.outbox) != 1 {
+		t.Errorf("%d emails sent, want 1", len(f.outbox))
+	}
+}
+
+func TestCaptchaEndpointDrawsACode(t *testing.T) {
+	f := newFixture(t)
+	w := f.do("GET", "/api/v1/captcha", "")
+	var got struct{ Token, Image string }
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	data, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(got.Image, "data:image/png;base64,"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := img.Bounds(); b.Dx() < 200 || b.Dy() < 60 {
+		t.Errorf("picture is %dx%d", b.Dx(), b.Dy())
+	}
+	if len(strings.Split(got.Token, ".")) != 4 {
+		t.Errorf("token = %q", got.Token)
+	}
+}
+
+func TestUnsubscribe(t *testing.T) {
+	f := newFixture(t)
+	f.signUp("reader@example.com")
+	f.confirm(f.lastToken())
+
+	link := func(email, token string) string {
+		return "/api/v1/unsubscribe?" + url.Values{"email": {email}, "token": {token}}.Encode()
+	}
+	if w := f.do("POST", link("reader@example.com", "wrong"), ""); w.Code != http.StatusForbidden || f.subscribers() != 1 {
+		t.Errorf("bad token: %d, %d subscribers", w.Code, f.subscribers())
+	}
+
+	u, err := url.Parse(mail.UnsubscribeLink(f.s.site, "s3cret", "reader@example.com"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := f.do("GET", u.RequestURI(), ""); w.Code != http.StatusSeeOther || f.subscribers() != 1 ||
+		w.Header().Get("Location") != "https://bibleplan.example.com/?cancel=reader%40example.com" {
+		t.Errorf("opening the link: %d to %q, %d subscribers", w.Code, w.Header().Get("Location"), f.subscribers())
+	}
+	if w := f.do("POST", u.RequestURI(), "List-Unsubscribe=One-Click"); w.Code != http.StatusOK || f.subscribers() != 0 {
+		t.Errorf("one-click: %d, %d subscribers", w.Code, f.subscribers())
 	}
 }

@@ -6,7 +6,7 @@ import {
   Input,
   theme as antdTheme,
 } from 'antd';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import dayjs from 'dayjs';
 import './App.css';
 
@@ -84,6 +84,32 @@ function Leaf({ day, readings, status, starts }) {
 
 function Plan() {
   const [form] = Form.useForm();
+  const opened = useRef(Date.now());
+  const trap = useRef(null);
+  // The picture of a code to type in, and the token that goes back with it.
+  const [captcha, setCaptcha] = useState({ token: '', image: '' });
+
+  // Each code can be tried once, so a new one is fetched after every attempt.
+  const newCaptcha = () => {
+    form.setFieldValue('code', '');
+    return fetch(`${api}/captcha`)
+      .then(r => {
+        if (!r.ok) throw new Error(`captcha request failed: ${r.status}`);
+        return r.json();
+      })
+      .then(c => setCaptcha({ token: c.token || '', image: c.image || '' }))
+      .catch(err => {
+        console.log(err);
+        setCaptcha({ token: '', image: '' });
+      });
+  };
+
+  useEffect(() => {
+    newCaptcha();
+    // Once, when the form first appears.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const startDate = Form.useWatch('date', form);
   const [preview, setPreview] = useState({ status: 'loading', readings: [], day: 1 });
   const [signup, setSignup] = useState({ kind: 'idle', text: '' });
@@ -111,7 +137,7 @@ function Plan() {
     return () => controller.abort();
   }, [startDate]);
 
-  const onFinish = async ({ email, date }) => {
+  const onFinish = async ({ email, date, code }) => {
     setSignup({ kind: 'busy', text: '' });
     try {
       const resp = await fetch(`${api}/plan`, {
@@ -119,8 +145,14 @@ function Plan() {
         body: JSON.stringify({
           email,
           startDay: planStart(date).toDate(),
+          // The API uses these to tell people from bots.
+          website: trap.current ? trap.current.value : '',
+          elapsed: Date.now() - opened.current,
+          captcha: captcha.token,
+          code,
         }),
       });
+      newCaptcha();
       if (resp.status === 200)
         setSignup({ kind: 'ok', text: `Almost there. We sent a link to ${email}. Open it to confirm your address and your readings will begin.` });
       else
@@ -173,6 +205,28 @@ function Plan() {
             rules={[{ required: true, type: 'email', message: 'Enter your email address' }]}
           >
             <Input type="email" autoComplete="email" placeholder="you@example.com"/>
+          </Form.Item>
+          {/* People never see this field; a bot that fills in every input gives itself away. */}
+          <div className="trap" aria-hidden="true">
+            <label>
+              Website
+              <input ref={trap} type="text" name="website" tabIndex={-1} autoComplete="off"/>
+            </label>
+          </div>
+          <Form.Item
+            name="code"
+            label="Type the numbers you see"
+            rules={[{ required: true, whitespace: true, message: 'Type the numbers shown in the picture' }]}
+          >
+            <div className="captcha">
+              {captcha.image
+                ? <img src={captcha.image} alt="Five numbers to type into the box"/>
+                : <span className="captcha-missing">The numbers couldn&rsquo;t be loaded.</span>}
+              <Form.Item name="code" noStyle>
+                <Input inputMode="numeric" autoComplete="off" maxLength={12} placeholder="12345" aria-label="Type the numbers you see"/>
+              </Form.Item>
+              <button type="button" className="captcha-new" onClick={newCaptcha}>Show different numbers</button>
+            </div>
           </Form.Item>
           <Button type="primary" htmlType="submit" loading={signup.kind === 'busy'}>
             Send me the readings

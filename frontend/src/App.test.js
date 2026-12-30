@@ -35,3 +35,29 @@ test('confirms a sign-up from the emailed link', async () => {
   );
   window.history.pushState({}, '', '/');
 });
+
+test('sends the bot checks along with a sign-up', async () => {
+  global.fetch = jest.fn((url, options = {}) => Promise.resolve({
+    ok: true,
+    status: 200,
+    json: () => Promise.resolve(String(url).endsWith('/captcha') ? { token: 'tok', image: 'data:image/png;base64,AAAA' } : []),
+    text: () => Promise.resolve(''),
+  }));
+
+  render(<App />);
+  expect(await screen.findByAltText(/numbers to type/i)).toBeInTheDocument();
+  fireEvent.change(screen.getByPlaceholderText('you@example.com'), { target: { value: 'reader@example.com' } });
+  fireEvent.change(screen.getByPlaceholderText('12345'), { target: { value: '40219' } });
+  fireEvent.click(screen.getByRole('button', { name: /send me the readings/i }));
+
+  expect(await screen.findByText(/We sent a link to reader@example.com/)).toBeInTheDocument();
+  const put = global.fetch.mock.calls.find(([, options]) => options && options.method === 'PUT');
+  const body = JSON.parse(put[1].body);
+  expect(body.email).toBe('reader@example.com');
+  expect(body.website).toBe('');
+  expect(typeof body.elapsed).toBe('number');
+  expect(body.captcha).toBe('tok');
+  expect(body.code).toBe('40219');
+  // The code is single-use, so another is fetched for the next attempt.
+  expect(global.fetch.mock.calls.filter(([url]) => String(url).endsWith('/captcha'))).toHaveLength(2);
+});

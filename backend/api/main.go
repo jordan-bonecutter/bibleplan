@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/rand"
 	"database/sql"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"log"
 	"net/http"
 	stdmail "net/mail"
+	"net/url"
 	"time"
 
 	"git.jordanbonecutter.com/bibleplan/backend/calendar"
@@ -28,12 +30,17 @@ const (
 	// At most this many confirmation emails may be waiting on a click at
 	// once. It bounds how much mail a bot filling in the form can cause.
 	maxPending = 40
+	// Nobody picks a date and types an address this quickly; the bots that
+	// found the form submit it a second or two after the page loads.
+	minFormTime = 4 * time.Second
 )
 
 // The same file the mailer is built with.
 type config struct {
 	Email     mail.SMTP
 	RenewLink string
+	// Secret signs the unsubscribe links in the daily emails.
+	Secret string
 }
 
 type server struct {
@@ -42,6 +49,10 @@ type server struct {
 	site string
 	send func(to string, msg mail.Message) error
 	now  func() time.Time
+	// secret signs unsubscribe links; without it they are all refused.
+	secret string
+	// captcha is the code a visitor types in before a sign-up is accepted.
+	captcha captcha
 }
 
 func main() {
@@ -58,7 +69,7 @@ func main() {
 	db := Try(sql.Open("sqlite3", "bibleplan.db"))
 	setupDb(db)
 
-	s := &server{db: db, site: cfg.RenewLink, send: cfg.Email.Send, now: time.Now}
+	s := &server{db: db, site: cfg.RenewLink, send: cfg.Email.Send, now: time.Now, secret: cfg.Secret, captcha: newCaptcha()}
 
 	mux := &http.ServeMux{}
 	mux.Handle("/", http.FileServer(http.Dir("./static/")))
@@ -72,6 +83,9 @@ func (s *server) routes() http.Handler {
 	api.HandleFunc("POST /api/v1/plan/confirm", s.confirmPlan)
 	api.HandleFunc("DELETE /api/v1/plan", s.cancelPlan)
 	api.HandleFunc("GET /api/v1/reading", s.reading)
+	api.HandleFunc("GET /api/v1/captcha", s.newCaptcha)
+	api.HandleFunc("POST /api/v1/unsubscribe", s.unsubscribe)
+	api.HandleFunc("GET /api/v1/unsubscribe", s.unsubscribePage)
 	return api
 }
 
@@ -81,6 +95,14 @@ func (s *server) requestPlan(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		StartDay time.Time `json:"startDay"`
 		Email    string    `json:"email"`
+		// Website is a field people never see, so only a bot fills it in.
+		Website string `json:"website"`
+		// Elapsed is how long the form was open, in milliseconds.
+		Elapsed float64 `json:"elapsed"`
+		// Captcha is the token that came with the picture of a code, and
+		// Code is what the visitor typed after reading it.
+		Captcha string `json:"captcha"`
+		Code    string `json:"code"`
 	}
 
 	Must(BadRequest(json.NewDecoder(r.Body).Decode(&request)))
@@ -96,7 +118,19 @@ func (s *server) requestPlan(w http.ResponseWriter, r *http.Request) {
 		panic(BadRequest(fmt.Errorf("Enter a day within a year of today")))
 	}
 
+	// Answer a bot as if it had worked, so it has nothing to adapt to.
+	if request.Website != "" || request.Elapsed < float64(minFormTime.Milliseconds()) {
+		log.Printf("sign-up dropped as a bot: %s (form open %.1fs)", request.Email, request.Elapsed/1000)
+		return
+	}
+
 	now := s.now()
+	if !s.passedCaptcha(request.Captcha, request.Code, now) {
+		log.Printf("sign-up refused, wrong code: %s", request.Email)
+		http.Error(w, "Those weren't the numbers shown. Try again with the new ones.", http.StatusForbidden)
+		return
+	}
+
 	Try(s.db.Exec(`DELETE FROM pending WHERE created < $1;`, unix(now.Add(-confirmWindow))))
 
 	var recent, waiting int
@@ -169,6 +203,50 @@ func (s *server) cancelPlan(w http.ResponseWriter, r *http.Request) {
 	`, request.Email))
 }
 
+// newCaptcha hands the sign-up form a picture of a code to type in.
+func (s *server) newCaptcha(w http.ResponseWriter, r *http.Request) {
+	token, picture, err := s.captcha.issue(s.now())
+	Must(err)
+	w.Header().Set("Cache-Control", "no-store")
+	Must(json.NewEncoder(w).Encode(struct {
+		Token string `json:"token"`
+		Image string `json:"image"`
+	}{token, "data:image/png;base64," + base64.StdEncoding.EncodeToString(picture)}))
+}
+
+// passedCaptcha checks a typed code. Each code gets one attempt, right or
+// wrong, so it can be neither guessed at nor used twice.
+func (s *server) passedCaptcha(token, code string, now time.Time) bool {
+	id, expires, ok := s.captcha.check(token, code, now)
+	if id == "" {
+		return false
+	}
+	Try(s.db.Exec(`DELETE FROM spent_captchas WHERE expires < $1;`, unix(now)))
+	result := Try(s.db.Exec(`
+		INSERT INTO spent_captchas(id, expires) VALUES ($1, $2) ON CONFLICT(id) DO NOTHING;
+	`, id, unix(expires)))
+	return ok && Try(result.RowsAffected()) == 1
+}
+
+// unsubscribe is what a mail client's own unsubscribe button calls, using
+// the List-Unsubscribe link from a daily email.
+func (s *server) unsubscribe(w http.ResponseWriter, r *http.Request) {
+	email := r.URL.Query().Get("email")
+	if !mail.ValidUnsubscribeToken(s.secret, email, r.URL.Query().Get("token")) {
+		panic(Forbidden(fmt.Errorf("This unsubscribe link isn't valid")))
+	}
+	Try(s.db.Exec(`
+		DELETE FROM subscribers WHERE email = $1;
+	`, email))
+	log.Printf("unsubscribed %s", email)
+}
+
+// unsubscribePage handles the same link being opened in a browser, by
+// sending the reader to the site's cancel page.
+func (s *server) unsubscribePage(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, s.site+"?cancel="+url.QueryEscape(r.URL.Query().Get("email")), http.StatusSeeOther)
+}
+
 func (s *server) reading(w http.ResponseWriter, r *http.Request) {
 	startDayStr := r.URL.Query().Get("start")
 	log.Println(startDayStr)
@@ -238,6 +316,13 @@ func setupDb(db *sql.DB) {
 			email varchar(255),
 			start_time real,
 			created real
+		);
+	`))
+	// Codes from the sign-up form that have had their one attempt.
+	Try(db.Exec(`
+		CREATE TABLE IF NOT EXISTS spent_captchas(
+			id text primary key,
+			expires real
 		);
 	`))
 }

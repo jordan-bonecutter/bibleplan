@@ -314,3 +314,59 @@
   color: var(--accent);
   text-underline-offset: 3px;
 }
+
+/* A decoy input for bots; kept off-screen rather than display:none so that
+   they still find it. */
+.trap {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+.captcha {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px 14px;
+  align-items: center;
+}
+
+.captcha img {
+  display: block;
+  height: 50px;
+  width: auto;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  image-rendering: pixelated;
+}
+
+.captcha-missing {
+  color: var(--ink-soft);
+  font-size: 0.9em;
+}
+
+.captcha-new {
+  grid-column: 1 / -1;
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.85em;
+  text-decoration: underline;
+  cursor: pointer;
+  opacity: 0.75;
+}
+
+.captcha-new:hover,
+.captcha-new:focus-visible {
+  opacity: 1;
+}
+
+@media (max-width: 420px) {
+  .captcha {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
